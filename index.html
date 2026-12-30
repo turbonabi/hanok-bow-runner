@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#1e2c44" />
+  <title>Running Archer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Running Archer game canvas"></canvas>
+
+    <!-- Minimal top HUD -->
+    <header id="hud" class="hud hidden">
+      <div class="hud-gauges">
+        <div class="gauge">
+          <span class="gauge-label">DASH</span>
+          <div class="gauge-track"><div id="dash-fill" class="gauge-fill dash-fill"></div></div>
+        </div>
+        <div class="gauge">
+          <span class="gauge-label">SLOW-MO</span>
+          <div class="gauge-track"><div id="slow-fill" class="gauge-fill slow-fill"></div></div>
+        </div>
+        <div class="gauge gauge-compact">
+          <span class="gauge-label">INK</span>
+          <div class="gauge-track"><div id="ink-fill" class="gauge-fill ink-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat"><strong id="score-val">0</strong><span>SCORE</span></div>
+        <div class="stat"><strong id="dist-val">0m</strong><span>DIST</span></div>
+        <button id="mute-btn" class="icon-btn" type="button" aria-label="Toggle sound">🔊</button>
+      </div>
+    </header>
+
+    <!-- Status badge (shows current motion briefly or during slow-mo) -->
+    <div id="state-pill" class="state-pill hidden">RUN</div>
+
+    <!-- Bottom action controls removed: single-button drag left/right controls everything -->
+    <div id="controls-bar" class="controls-bar hidden"></div>
+
+    <!-- Title overlay -->
+    <section id="title-overlay" class="overlay">
+      <div class="card">
+        <div class="hanja-tag">한옥 · 국궁</div>
+        <h1>Running Archer</h1>
+        <p class="subtitle">
+          Draw ink paths across the dusk sky as you leap from Hanok rooftops with your traditional <strong>국궁</strong> bow.
+        </p>
+        <div class="tips-grid">
+          <div class="tip"><strong>Drag Right →</strong><span>Create a fixed-size platform (drag angle sets slope)</span></div>
+          <div class="tip"><strong>Drag Left ←</strong><span>Draw 국궁 bow &amp; aim in slow-mo (release to shoot)</span></div>
+          <div class="tip"><strong>Auto Dash &amp; Jump</strong><span>Stops at edges, refills INK from target streaks</span></div>
+        </div>
+        <button id="start-btn" class="primary-btn" type="button">START RUN</button>
+      </div>
+    </section>
+
+    <!-- Game over overlay -->
+    <section id="gameover-overlay" class="overlay hidden">
+      <div class="card">
+        <div class="hanja-tag">낙하 · FALLEN</div>
+        <h2 id="gameover-title">Run Complete</h2>
+        <p id="gameover-reason" class="subtitle"></p>
+        <div class="summary-grid">
+          <div class="summary-item"><strong id="final-score">0</strong><span>Score</span></div>
+          <div class="summary-item"><strong id="final-best">0</strong><span>Best</span></div>
+          <div class="summary-item"><strong id="final-dist">0m</strong><span>Distance</span></div>
+          <div class="summary-item"><strong id="final-hits">0</strong><span>Targets Hit</span></div>
+        </div>
+        <button id="retry-btn" class="primary-btn" type="button">RUN AGAIN</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="src/game/types.js"></script>
+  <script src="src/game/audio.js"></script>
+  <script src="src/game/engine.js"></script>
+  <script src="src/game/renderer.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
