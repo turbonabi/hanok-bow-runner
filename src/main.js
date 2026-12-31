@@ -30,7 +30,29 @@
   const sfx = new SoundFX();
   const engine = new GameEngine(sfx);
   const renderer = new GameRenderer(canvas);
+  const gameContainer = document.getElementById('game-shell');
+  const fsBtn = document.getElementById('fullscreen-btn');
 
+  fsBtn.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      // Enter fullscreen
+      if (gameContainer.requestFullscreen) {
+        gameContainer.requestFullscreen().catch((err) => {
+          console.warn(`Error attempting to enable fullscreen: ${err.message}`);
+        });
+      } else if (gameContainer.webkitRequestFullscreen) {
+        // Fallback for older Android WebViews
+        gameContainer.webkitRequestFullscreen();
+      }
+    } else {
+      // Exit fullscreen
+      if (document.exitFullscreen) {
+        document.exitFullscreen();
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    }
+  });
   let activePointerId = null;
   let gestureMode = null; // 'pending' | 'draw' | 'aim'
   let gestureStartClientX = 0;

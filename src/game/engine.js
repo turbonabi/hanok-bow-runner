@@ -495,7 +495,7 @@
             if (dx < 18) continue;
 
             // Track too-far upcoming platforms so the archer still attempts a dash-jump toward them at the edge
-            if (dx <= sightMaxDx && upAmount <= sightMaxUp && downAmount <= sightMaxDown) {
+            if (dx <= sightMaxDx && upAmount <= sightMaxUp) {
               const farScore = dx + Math.abs(upAmount) * 0.4;
               if (farScore < tooFarScore) {
                 tooFarScore = farScore;
@@ -503,7 +503,7 @@
               }
             }
 
-            if (dx > maxDx || upAmount > maxUp || downAmount > CFG.AUTO_MAX_DOWN) continue;
+            if (dx > maxDx || upAmount > maxUp) continue;
 
             // Need dash if gap or climb exceeds normal jump reach
             const needsDash = dx > CFG.AUTO_NORMAL_MAX_DX || upAmount > CFG.AUTO_NORMAL_MAX_UP || (dx > 180 && upAmount > 70);
