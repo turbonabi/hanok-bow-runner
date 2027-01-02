@@ -190,8 +190,12 @@ body {
   left: max(16px, env(safe-area-inset-left));
   right: max(16px, env(safe-area-inset-right));
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   pointer-events: none;
+}
+
+.pause-corner-btn {
+  pointer-events: auto;
 }
 
 .action-btn {
@@ -357,6 +361,34 @@ body {
 }
 
 .primary-btn:active {
+  transform: scale(0.98);
+}
+
+.pause-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.secondary-btn {
+  width: 100%;
+  padding: 12px 20px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(247, 235, 212, 0.35);
+  background: rgba(255, 244, 224, 0.08);
+  color: var(--hanji);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: transform 90ms ease, background 120ms ease;
+}
+
+.secondary-btn:hover {
+  background: rgba(255, 244, 224, 0.14);
+}
+
+.secondary-btn:active {
   transform: scale(0.98);
 }
 

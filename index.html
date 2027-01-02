@@ -40,8 +40,10 @@
     <!-- Status badge (shows current motion briefly or during slow-mo) -->
     <div id="state-pill" class="state-pill hidden">RUN</div>
 
-    <!-- Bottom action controls removed: single-button drag left/right controls everything -->
-    <div id="controls-bar" class="controls-bar hidden"></div>
+    <!-- Bottom action controls -->
+    <div id="controls-bar" class="controls-bar hidden">
+      <button id="pause-btn" class="icon-btn pause-corner-btn" type="button" aria-label="Pause game">⏸</button>
+    </div>
 
     <!-- Title overlay -->
     <section id="title-overlay" class="overlay">
@@ -57,6 +59,18 @@
           <div class="tip"><strong>Auto Dash &amp; Jump</strong><span>Stops at edges, refills INK from target streaks</span></div>
         </div>
         <button id="start-btn" class="primary-btn" type="button">START RUN</button>
+      </div>
+    </section>
+
+    <!-- Pause overlay -->
+    <section id="pause-overlay" class="overlay hidden">
+      <div class="card">
+        <div class="hanja-tag">일시정지 · PAUSED</div>
+        <h2>Paused</h2>
+        <div class="pause-actions">
+          <button id="resume-btn" class="primary-btn" type="button">RESUME</button>
+          <button id="pause-restart-btn" class="secondary-btn" type="button">RESTART</button>
+        </div>
       </div>
     </section>
 

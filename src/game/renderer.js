@@ -131,6 +131,11 @@
         ctx.fillRect(0, 0, viewW, viewH);
       }
 
+      // Draw discrete pulling-strength power bar starting from the click point
+      if (engine.aiming && engine.hasAimScreenOrigin) {
+        this._drawBowPowerBar(ctx, engine);
+      }
+
       ctx.restore();
     }
 
@@ -503,6 +508,55 @@
           ctx.arc(-14, 0, 4.5, 0, Math.PI * 2);
           ctx.fill();
         }
+      } else if (o.type === 'barricade') {
+        // Destructible wooden & bamboo barricade (나무 장벽) with glowing bullseye seal
+        const x = o.x;
+        const y = o.y;
+        const w = o.w;
+        const h = o.h;
+
+        // Vertical timber posts
+        ctx.fillStyle = '#6f4226';
+        ctx.fillRect(x + 3, y + 4, 8, h - 4);
+        ctx.fillRect(x + w - 11, y + 4, 8, h - 4);
+
+        // Horizontal nailed planks
+        ctx.fillStyle = '#a4693b';
+        ctx.strokeStyle = '#3d2214';
+        ctx.lineWidth = 1.6;
+        for (let py = y + 10; py < y + h - 10; py += 20) {
+          ctx.fillRect(x, py, w, 13);
+          ctx.strokeRect(x, py, w, 13);
+        }
+
+        // Crossed diagonal brace
+        ctx.strokeStyle = '#c98a51';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(x + 4, y + 10);
+        ctx.lineTo(x + w - 4, y + h - 8);
+        ctx.moveTo(x + w - 4, y + 10);
+        ctx.lineTo(x + 4, y + h - 8);
+        ctx.stroke();
+
+        // Bright target emblem in center so it's unmistakably shootable!
+        const cx = x + w * 0.5;
+        const cy = y + h * 0.48;
+        ctx.fillStyle = '#f7ebd4';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#202632';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = '#d94d3f';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffe082';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
       } else if (o.type === 'wall') {
         // Huge stone & timber fortress wall (성벽 / 거대 담장)
         const x = o.x;
@@ -825,6 +879,59 @@
         ctx.arc(px, py, Math.max(2, 5.2 - i * 0.3), 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    _drawBowPowerBar(ctx, engine) {
+      const colors = ['#5eead4', '#4ade80', '#facc15', '#fb923c', '#ef4444'];
+      const totalSegments = colors.length;
+      const innerStart = 18;
+      const segThickness = 22;
+      const gap = 5;
+      const halfSpread = 0.28; // ~32° total sector width
+      const outerEnd = innerStart + totalSegments * segThickness + (totalSegments - 1) * gap;
+
+      const ox = engine.aimStartX / this.scale;
+      const oy = engine.aimStartY / this.scale;
+      const dragAngle = Math.atan2(engine.aimPullDy, engine.aimPullDx);
+
+      const power = HanokGame.clamp(engine.bowDraw, 0, 1);
+      const litCount = Math.max(1, Math.min(totalSegments, Math.ceil(power * totalSegments)));
+
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(dragAngle);
+
+      // Dark ink backing sector behind all 5 bands
+      ctx.fillStyle = 'rgba(18, 24, 34, 0.72)';
+      ctx.strokeStyle = 'rgba(247, 235, 212, 0.52)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, outerEnd + 7, -halfSpread - 0.04, halfSpread + 0.04);
+      ctx.arc(0, 0, Math.max(4, innerStart - 6), halfSpread + 0.04, -halfSpread - 0.04, true);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 5 concentric discrete sector bands radiating out from the click point
+      for (let i = 0; i < totalSegments; i++) {
+        const rIn = innerStart + i * (segThickness + gap);
+        const rOut = rIn + segThickness;
+        const isLit = i < litCount;
+        ctx.fillStyle = isLit ? colors[i] : 'rgba(247, 235, 212, 0.14)';
+        ctx.beginPath();
+        ctx.arc(0, 0, rOut, -halfSpread, halfSpread);
+        ctx.arc(0, 0, rIn, halfSpread, -halfSpread, true);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Click-point anchor dot
+      ctx.fillStyle = '#fff3d6';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.restore();
     }
 

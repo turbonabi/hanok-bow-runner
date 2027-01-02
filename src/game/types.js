@@ -39,7 +39,8 @@
     ARROW_MIN_SPEED: 760,
     ARROW_MAX_SPEED: 1480,
     ARROW_GRAVITY: 420,
-    BOW_DRAW_TIME: 0.55, // seconds in real-ish scaled time to full draw
+    BOW_DRAW_TIME: 0.55, // fallback draw time for non-drag aiming
+    BOW_MAX_PULL_PX: 160, // drag distance for full bow pulling strength
 
     // Gesture thresholds (screen pixels)
     PLATFORM_DRAG_THRESHOLD: 18,
@@ -82,6 +83,50 @@
     // Targets
     TARGET_SPAWN_MIN: 2.0,
     TARGET_SPAWN_MAX: 3.8,
+
+    // Multi-stage configurations
+    STAGES: {
+      1: {
+        name: 'Rooftop Archery',
+        baseSpeed: 215,
+        maxSpeed: 245,
+        speedRamp: 2.0,
+        roofMinWidth: 380,
+        roofMaxWidth: 560,
+        roofMinGap: 100,
+        roofMaxGap: 185,
+        roofYVariance: 60,
+        targetSpawnMin: 1.25,
+        targetSpawnMax: 2.1,
+        stationaryTargets: true,
+        obstacleMin: 4.0,
+        obstacleMax: 6.2,
+        barricadeChance: 1.0, // Stage 1: destructible wooden barricades only (shootable with bow)
+        wallChance: 0.0,      // Indestructible structural walls reserved for Stage 2+
+        flyingChance: 0.0,
+        advanceHits: 6
+      },
+      2: {
+        name: 'Sky Bridges',
+        baseSpeed: 225,
+        maxSpeed: 270,
+        speedRamp: 2.4,
+        roofMinWidth: 250,
+        roofMaxWidth: 400,
+        roofMinGap: 480,
+        roofMaxGap: 840,
+        roofYVariance: 120,
+        targetSpawnMin: 1.65,
+        targetSpawnMax: 2.8,
+        stationaryTargets: true,
+        obstacleMin: 5.5,
+        obstacleMax: 8.5,
+        barricadeChance: 0.0,
+        wallChance: 0.55,
+        flyingChance: 0.25,
+        advanceHits: null
+      }
+    },
 
     // Obstacles
     OBSTACLE_GRACE_SEC: 3.4,

@@ -9,6 +9,7 @@
   const controlsBar = document.getElementById('controls-bar');
   const statePill = document.getElementById('state-pill');
   const titleOverlay = document.getElementById('title-overlay');
+  const pauseOverlay = document.getElementById('pause-overlay');
   const gameoverOverlay = document.getElementById('gameover-overlay');
 
   const dashFill = document.getElementById('dash-fill');
@@ -25,6 +26,9 @@
 
   const startBtn = document.getElementById('start-btn');
   const retryBtn = document.getElementById('retry-btn');
+  const pauseBtn = document.getElementById('pause-btn');
+  const resumeBtn = document.getElementById('resume-btn');
+  const pauseRestartBtn = document.getElementById('pause-restart-btn');
   const muteBtn = document.getElementById('mute-btn');
 
   const sfx = new SoundFX();
@@ -73,11 +77,24 @@
       controlsBar.classList.remove('hidden');
       statePill.classList.remove('hidden');
       titleOverlay.classList.add('hidden');
+      pauseOverlay.classList.add('hidden');
       gameoverOverlay.classList.add('hidden');
+      pauseBtn.textContent = '⏸';
+      pauseBtn.setAttribute('aria-label', 'Pause game');
+    } else if (engine.mode === 'paused') {
+      hud.classList.remove('hidden');
+      controlsBar.classList.add('hidden');
+      statePill.classList.add('hidden');
+      titleOverlay.classList.add('hidden');
+      pauseOverlay.classList.remove('hidden');
+      gameoverOverlay.classList.add('hidden');
+      pauseBtn.textContent = '▶';
+      pauseBtn.setAttribute('aria-label', 'Resume game');
     } else if (engine.mode === 'gameover') {
       hud.classList.add('hidden');
       controlsBar.classList.add('hidden');
       statePill.classList.add('hidden');
+      pauseOverlay.classList.add('hidden');
       gameoverOverlay.classList.remove('hidden');
       finalScore.textContent = String(engine.score);
       finalBest.textContent = String(engine.bestScore);
@@ -91,6 +108,7 @@
       controlsBar.classList.add('hidden');
       statePill.classList.add('hidden');
       titleOverlay.classList.remove('hidden');
+      pauseOverlay.classList.add('hidden');
       gameoverOverlay.classList.add('hidden');
     }
   }
@@ -102,8 +120,19 @@
     syncUI();
   }
 
+  function togglePause() {
+    if (engine.mode !== 'playing' && engine.mode !== 'paused') return;
+    activePointerId = null;
+    gestureMode = null;
+    engine.togglePause();
+    syncUI();
+  }
+
   startBtn.addEventListener('click', startRun);
   retryBtn.addEventListener('click', startRun);
+  pauseBtn.addEventListener('click', togglePause);
+  resumeBtn.addEventListener('click', togglePause);
+  pauseRestartBtn.addEventListener('click', startRun);
 
   muteBtn.addEventListener('click', () => {
     sfx.unlock();
@@ -161,8 +190,14 @@
         engine.startDraw(gestureStartWorldX, gestureStartWorldY);
         engine.moveDraw(world.x, world.y);
       } else if (gestureMode === 'aim') {
+        const rect = canvas.getBoundingClientRect();
         engine.startAim();
-        engine.updateAimPull(dxScreen, dyScreen);
+        engine.updateAimPull(
+          dxScreen,
+          dyScreen,
+          gestureStartClientX - rect.left,
+          gestureStartClientY - rect.top
+        );
       }
       return;
     }
@@ -172,7 +207,13 @@
       const world = renderer.clientToWorld(e.clientX, e.clientY, engine);
       engine.moveDraw(world.x, world.y);
     } else if (gestureMode === 'aim' && engine.aiming) {
-      engine.updateAimPull(dxScreen, dyScreen);
+      const rect = canvas.getBoundingClientRect();
+      engine.updateAimPull(
+        dxScreen,
+        dyScreen,
+        gestureStartClientX - rect.left,
+        gestureStartClientY - rect.top
+      );
     }
   });
 
@@ -196,8 +237,13 @@
   canvas.addEventListener('pointerup', finishPointer);
   canvas.addEventListener('pointercancel', finishPointer);
 
-  // Keyboard shortcuts for starting/restarting
+  // Keyboard shortcuts for starting/restarting/pausing
   window.addEventListener('keydown', (e) => {
+    if ((e.code === 'KeyP' || e.code === 'Escape') && (engine.mode === 'playing' || engine.mode === 'paused')) {
+      e.preventDefault();
+      togglePause();
+      return;
+    }
     if (engine.mode === 'title' && (e.code === 'Space' || e.code === 'Enter')) {
       e.preventDefault();
       startRun();
@@ -229,9 +275,13 @@
       scoreVal.textContent = String(engine.score);
       distVal.textContent = `${Math.floor(engine.distance)}m`;
 
+      const stCfg = engine._getStageConfig ? engine._getStageConfig() : null;
+      const stageGoal = stCfg && stCfg.advanceHits ? ` ${engine.stageHits}/${stCfg.advanceHits}` : '';
       const label = engine.slowMoActive
-        ? 'SLOW-MO · 국궁'
-        : engine.player.state.toUpperCase();
+        ? `S${engine.stage} · SLOW-MO`
+        : engine.stageBannerTimer > 0 && stCfg
+        ? `STAGE ${engine.stage} · ${stCfg.name.toUpperCase()}`
+        : `STAGE ${engine.stage}${stageGoal} · ${engine.player.state.toUpperCase()}`;
       statePill.textContent = label;
     }
 

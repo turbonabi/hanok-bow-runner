@@ -29,6 +29,9 @@
     reset() {
       this.time = 0;
       this.runTime = 0;
+      this.stage = 1;
+      this.stageHits = 0;
+      this.stageBannerTimer = 2.4;
       this.hitstop = 0;
       this.distance = 0;
       this.score = 0;
@@ -83,6 +86,11 @@
       this.aimWorldX = this.player.x + 260;
       this.aimWorldY = this.player.y - 120;
       this.aimAngle = -0.35;
+      this.aimStartX = 0;
+      this.aimStartY = 0;
+      this.aimPullDx = 0;
+      this.aimPullDy = 0;
+      this.hasAimScreenOrigin = false;
       this.bowDraw = 0; // 0..1
       this.slowMoActive = false;
 
@@ -93,9 +101,11 @@
       this.nextStrokeId = 1;
 
       // Hanok roofs
+      const st = this._getStageConfig();
+      this.scrollSpeed = st.baseSpeed;
       this.roofs = [];
       this._spawnRoof(CFG.START_ROOF_START_X, CFG.START_ROOF_END_X, CFG.START_ROOF_Y, true);
-      this._nextRoofX = CFG.START_ROOF_END_X + 680;
+      this._nextRoofX = CFG.START_ROOF_END_X + st.roofMinGap + Math.random() * (st.roofMaxGap - st.roofMinGap);
       this._spawnNextRoofs();
 
       // Entities
@@ -134,6 +144,26 @@
       if (this.sfx) this.sfx.unlock();
     }
 
+    pause() {
+      if (this.mode !== 'playing') return;
+      this.mode = 'paused';
+      this.cancelAim();
+      this.endDraw();
+    }
+
+    resume() {
+      if (this.mode !== 'paused') return;
+      this.mode = 'playing';
+    }
+
+    togglePause() {
+      if (this.mode === 'playing') {
+        this.pause();
+      } else if (this.mode === 'paused') {
+        this.resume();
+      }
+    }
+
     _spawnRoof(x1, x2, y, isStart) {
       this.roofs.push({
         id: this.nextStrokeId++,
@@ -151,23 +181,46 @@
       });
     }
 
+    _getStageConfig() {
+      return (CFG.STAGES && CFG.STAGES[this.stage]) || CFG.STAGES[1];
+    }
+
+    _advanceStageIfNeeded() {
+      const st = this._getStageConfig();
+      if (st.advanceHits && this.stageHits >= st.advanceHits && CFG.STAGES[this.stage + 1]) {
+        this.stage++;
+        this.stageHits = 0;
+        this.stageBannerTimer = 2.8;
+        const nextSt = this._getStageConfig();
+        this.ink = Math.min(CFG.INK_MAX, this.ink + 40);
+        this.dashGauge = Math.min(100, this.dashGauge + 40);
+        this._spawnFloatingText(
+          this.player.x + 120,
+          this.player.y - 120,
+          `STAGE ${this.stage}: ${nextSt.name.toUpperCase()}`,
+          '#ffe48f'
+        );
+        if (this.sfx) this.sfx.playHit(5);
+      }
+    }
+
     _spawnNextRoofs() {
+      const st = this._getStageConfig();
       while (this._nextRoofX < this.cameraX + this.viewWidth + 900) {
-        const width = 260 + Math.random() * 200;
+        const width = st.roofMinWidth + Math.random() * (st.roofMaxWidth - st.roofMinWidth);
         const y = clamp(
-          340 + Math.sin(this._nextRoofX * 0.0021) * 90 + (Math.random() - 0.5) * 140,
-          250,
-          560
+          CFG.START_ROOF_Y + (Math.random() - 0.5) * st.roofYVariance,
+          280,
+          530
         );
         this._spawnRoof(this._nextRoofX, this._nextRoofX + width, y, false);
-        const gap =
-          CFG.NEXT_ROOF_MIN_GAP +
-          Math.random() * (CFG.NEXT_ROOF_MAX_GAP - CFG.NEXT_ROOF_MIN_GAP);
+        const gap = st.roofMinGap + Math.random() * (st.roofMaxGap - st.roofMinGap);
         this._nextRoofX += width + gap;
       }
     }
 
     _spawnTarget(x, y, type) {
+      const st = this._getStageConfig();
       const chosen = type || (Math.random() < 0.48 ? 'lantern' : Math.random() < 0.8 ? 'target' : 'kite');
       this.targets.push({
         x,
@@ -176,18 +229,66 @@
         type: chosen,
         radius: chosen === 'target' ? 28 : 26,
         bobPhase: Math.random() * Math.PI * 2,
-        bobAmp: 12 + Math.random() * 18,
+        bobAmp: st.stationaryTargets ? 0 : 12 + Math.random() * 18,
         hit: false,
         points: chosen === 'kite' ? 150 : chosen === 'target' ? 120 : 100
       });
     }
 
     _spawnObstacle() {
+      const st = this._getStageConfig();
       const roll = Math.random();
       const rightEdge = this.cameraX + this.viewWidth;
+      const barricadeChance = st.barricadeChance || 0;
 
-      if (roll < 0.36) {
-        // 1) Flying object (dark spirit crow patrolling right-to-left)
+      if (roll < barricadeChance) {
+        // Destructible wooden barricade (나무 장벽) seated cleanly on an upcoming Hanok roof
+        const candidateRoof = this.roofs.find(
+          (r) => !r.isStart && r.x1 > rightEdge - 60 && r.x2 - r.x1 >= 180
+        );
+        if (!candidateRoof) return;
+        const w = 38;
+        const h = 104;
+        const x = candidateRoof.x1 + (candidateRoof.x2 - candidateRoof.x1) * (0.45 + Math.random() * 0.25);
+        // Avoid double-spawning on the same roof
+        if (this.obstacles.some((o) => o.type === 'barricade' && Math.abs(o.x - x) < 220)) {
+          return;
+        }
+        this.obstacles.push({
+          type: 'barricade',
+          x,
+          y: candidateRoof.y - h,
+          w,
+          h,
+          destroyable: true,
+          points: 140,
+          hit: false
+        });
+      } else if (roll < barricadeChance + st.wallChance) {
+        // Indestructible structural object (stone & timber fortress wall rising from bottom)
+        const w = CFG.WALL_WIDTH + Math.floor(Math.random() * 20);
+        const topY = clamp(
+          this.player.y - (55 + Math.random() * 105),
+          CFG.WALL_MIN_TOP_Y,
+          CFG.WALL_MAX_TOP_Y
+        );
+        const x = rightEdge + 160;
+        this.obstacles.push({
+          type: 'wall',
+          x,
+          y: topY,
+          w,
+          h: CFG.WORLD_HEIGHT - topY + 60,
+          points: [
+            { x, y: topY },
+            { x: x + w, y: topY }
+          ],
+          isRoof: false,
+          destroyable: false,
+          hit: false
+        });
+      } else if (roll < barricadeChance + st.wallChance + st.flyingChance) {
+        // Flying object (dark spirit crow patrolling right-to-left)
         const baseY = clamp(
           this.player.y - 45 + (Math.random() - 0.5) * 200,
           120,
@@ -207,8 +308,8 @@
           points: 160,
           hit: false
         });
-      } else if (roll < 0.72) {
-        // 2) Projectile (flaming arrow / cursed bolt with right-edge telegraph warning)
+      } else {
+        // Projectile (flaming arrow / cursed bolt with right-edge telegraph warning)
         const y = clamp(
           this.player.y - 36 + (Math.random() - 0.5) * 110,
           110,
@@ -224,29 +325,6 @@
           launched: false,
           destroyable: true,
           points: 180,
-          hit: false
-        });
-      } else {
-        // 3) Huge structural object (stone & timber fortress wall rising from bottom)
-        const w = CFG.WALL_WIDTH + Math.floor(Math.random() * 20);
-        const topY = clamp(
-          this.player.y - (55 + Math.random() * 115),
-          CFG.WALL_MIN_TOP_Y,
-          CFG.WALL_MAX_TOP_Y
-        );
-        const x = rightEdge + 160;
-        this.obstacles.push({
-          type: 'wall',
-          x,
-          y: topY,
-          w,
-          h: CFG.WORLD_HEIGHT - topY + 60,
-          points: [
-            { x, y: topY },
-            { x: x + w, y: topY }
-          ],
-          isRoof: false,
-          destroyable: false,
           hit: false
         });
       }
@@ -335,39 +413,86 @@
       // Method kept as a no-op for API compatibility.
     }
 
-    _executeAutoLeap(dx, targetY, useDash) {
-      const p = this.player;
+    _computeLeapArc(dx, feetY, targetY) {
       const g = CFG.GRAVITY;
-
-      // Exact apex-based ballistic arc so every jump clears the front lip and lands
-      // right on the beginning edge of the next platform without overshooting.
-      const isHigher = targetY < p.y;
+      const dy = targetY - feetY; // negative = higher, positive = lower
+      const isHigher = dy < 0;
       const clearance = isHigher
-        ? 22
-        : clamp(22 + dx * 0.12, 22, 58);
+        ? 24
+        : clamp(24 + dx * 0.12, 24, 62);
 
-      const apexY = Math.min(p.y, targetY) - clearance;
-      const hUp = Math.max(8, p.y - apexY);
+      const apexY = Math.min(feetY, targetY) - clearance;
+      const hUp = Math.max(8, feetY - apexY);
       const hDown = Math.max(0, targetY - apexY);
 
       let neededVy = -Math.sqrt(2 * g * hUp);
       const tUp = Math.abs(neededVy) / g;
       const tDown = Math.sqrt((2 * hDown) / g);
-      const totalFlightTime = Math.max(0.18, tUp + tDown);
+      let totalFlightTime = Math.max(0.18, tUp + tDown);
       let neededVx = dx / totalFlightTime;
 
+      const normalMaxVx = this.scrollSpeed + 125;
+      const normalMaxUpSpeed = Math.sqrt(2 * g * CFG.AUTO_NORMAL_MAX_UP);
+
+      // If the minimal-height arc needs more horizontal speed than a normal jump has,
+      // check whether a slightly higher normal jump arc (within AUTO_NORMAL_MAX_UP)
+      // gives enough airtime to reach the front edge cleanly at normalMaxVx — no Dash needed!
+      if (neededVx > normalMaxVx && neededVy >= -normalMaxUpSpeed) {
+        const tNormal = dx / normalMaxVx;
+        const vyForNormalVx = (dy - 0.5 * g * tNormal * tNormal) / tNormal;
+        const hUpForNormalVx = (vyForNormalVx * vyForNormalVx) / (2 * g);
+        if (vyForNormalVx < -160 && hUpForNormalVx <= CFG.AUTO_NORMAL_MAX_UP) {
+          neededVy = vyForNormalVx;
+          neededVx = normalMaxVx;
+          totalFlightTime = tNormal;
+        }
+      }
+
+      const requiresDash = neededVx > normalMaxVx || neededVy < -normalMaxUpSpeed;
+
+      // Similarly, if Dash is needed and minimal clearance exceeds dashMaxVx,
+      // use a higher Dash arc (up to AUTO_DASH_MAX_UP) so Dash reaches maximum range cleanly.
+      const dashMaxVx = this.scrollSpeed + CFG.DASH_SPEED_BOOST;
+      const dashMaxUpSpeed = Math.sqrt(2 * g * CFG.AUTO_DASH_MAX_UP);
+      if (requiresDash && neededVx > dashMaxVx) {
+        const tDash = dx / dashMaxVx;
+        const vyForDashVx = (dy - 0.5 * g * tDash * tDash) / tDash;
+        const hUpForDashVx = (vyForDashVx * vyForDashVx) / (2 * g);
+        if (vyForDashVx < -160 && hUpForDashVx <= CFG.AUTO_DASH_MAX_UP) {
+          neededVy = vyForDashVx;
+          neededVx = dashMaxVx;
+          totalFlightTime = tDash;
+        }
+      }
+
+      const reachableWithDash = neededVx <= dashMaxVx + 1 && neededVy >= -dashMaxUpSpeed - 1;
+
+      return { neededVx, neededVy, requiresDash, reachableWithDash };
+    }
+
+    _executeAutoLeap(dx, targetY, useDash) {
+      const p = this.player;
+      const g = CFG.GRAVITY;
+      const arc = this._computeLeapArc(dx, p.y, targetY);
+
+      // Auto-promote to Dash whenever a normal jump would fall short of a clean edge landing
+      const shouldDash = (useDash || arc.requiresDash) && this.dashGauge >= CFG.DASH_MIN_COST;
+
+      let neededVy = arc.neededVy;
+      let neededVx = arc.neededVx;
+
       // Enforce hard physical limits on jump height and horizontal speed/distance
-      const maxJumpH = useDash ? CFG.AUTO_DASH_MAX_UP : CFG.AUTO_NORMAL_MAX_UP;
+      const maxJumpH = shouldDash ? CFG.AUTO_DASH_MAX_UP : CFG.AUTO_NORMAL_MAX_UP;
       const maxUpSpeed = Math.sqrt(2 * g * maxJumpH);
-      const maxVx = useDash
+      const maxVx = shouldDash
         ? this.scrollSpeed + CFG.DASH_SPEED_BOOST
-        : this.scrollSpeed + 120;
+        : this.scrollSpeed + 125;
       const minVx = this.scrollSpeed * 0.55;
 
       neededVy = clamp(neededVy, -maxUpSpeed, -180);
       neededVx = clamp(neededVx, minVx, maxVx);
 
-      if (useDash) {
+      if (shouldDash) {
         const distFactor = clamp(dx / CFG.AUTO_DASH_MAX_DX, 0.55, 1.0);
         const spent = Math.min(
           this.dashGauge,
@@ -407,7 +532,8 @@
               b = tmp;
             }
             if (b.x <= strokeEndX + 4) continue;
-            if (a.x > strokeEndX + 36) continue;
+            // Only treat as truly flush continuation if within _getSurfaceAt's bridgeable 10px margin
+            if (a.x > strokeEndX + 10) continue;
             const segW = Math.max(1, b.x - a.x);
             const t = clamp((Math.max(a.x, strokeEndX) - a.x) / segW, 0, 1);
             const yAtEdge = a.y + (b.y - a.y) * t;
@@ -420,9 +546,19 @@
         return false;
       };
 
+      if (check(this.roofs)) return true;
       if (check(this.strokes)) return true;
       if (check(this.obstacles.filter((o) => o.type === 'wall'))) return true;
       return false;
+    }
+
+    _getStrokeStartX(stroke) {
+      if (!stroke || !stroke.points || stroke.points.length === 0) return Infinity;
+      let minX = Infinity;
+      for (let i = 0; i < stroke.points.length; i++) {
+        if (stroke.points[i].x < minX) minX = stroke.points[i].x;
+      }
+      return minX;
     }
 
     _getStrokeEndX(stroke) {
@@ -437,10 +573,13 @@
     _findNextPlatformTarget(x, feetY, currentSurface) {
       let best = null;
       let bestScore = Infinity;
+      let dropBelowBest = null;
+      let dropBelowScore = Infinity;
       let tooFarBest = null;
       let tooFarScore = Infinity;
 
       const currentStroke = currentSurface ? currentSurface.stroke : null;
+      const strokeStartX = currentStroke ? this._getStrokeStartX(currentStroke) : x;
       const strokeEndX = currentStroke ? this._getStrokeEndX(currentStroke) : x;
       const canDash = this.dashGauge >= CFG.DASH_MIN_COST;
       const maxDx = canDash ? CFG.AUTO_DASH_MAX_DX : CFG.AUTO_NORMAL_MAX_DX;
@@ -449,7 +588,8 @@
       const sightMaxUp = 380;
       const sightMaxDown = 360;
 
-      const scan = (items) => {
+      const scan = (items, opts) => {
+        const closeRoofsOnly = opts && opts.closeRoofsOnly;
         for (let i = 0; i < items.length; i++) {
           const s = items[i];
           // Never treat segments of the SAME continuous platform/roof we are running on as a jump target
@@ -468,12 +608,21 @@
             if (b.x <= x + 16) continue;
             if (currentSurface && a === currentSurface.segA && b === currentSurface.segB) continue;
 
-            // Aim precisely at the beginning (leading edge) of the next platform so we never overshoot
+            // Check whether this overlapping surface continues past our current platform's right edge
+            const overlapsPlayer = a.x <= x + 12;
+            const continuesPastEdge = b.x > strokeEndX + 10;
+
+            // Aim at the beginning of the next platform (with a small 16px front-lip margin
+            // so discrete-frame landings never clip underneath the leading corner);
+            // if dropping off onto a lower surface running underneath us (e.g. off a wall onto a roof),
+            // aim just past the edge we're stepping off.
             let targetX;
             if (a.x > x + 12) {
-              targetX = Math.min(b.x, a.x + 6);
+              targetX = Math.min(b.x, a.x + 16);
+            } else if (continuesPastEdge) {
+              targetX = Math.min(b.x, Math.max(x + 28, strokeEndX + 26));
             } else {
-              // Overlapping horizontally — only consider if significantly above (higher platform to leap up to)
+              // Overlapping horizontally above us
               targetX = Math.min(b.x, x + 56);
             }
 
@@ -484,18 +633,62 @@
             const upAmount = feetY - targetY; // positive = target is higher
             const downAmount = targetY - feetY;
 
-            // Skip platforms that are right beneath our feet (handled by step-down/normal run)
-            if (a.x <= x + 12 && upAmount < 38) continue;
+            // Only treat a lower overlapping surface (e.g. a roof under a wall) as a drop-below target
+            // if dropping off strokeEndX at current horizontal speed will actually LAND on it (not overshoot b.x!).
+            let isDropBelowCurrent = false;
+            if (overlapsPlayer && continuesPastEdge && downAmount > CFG.STEP_DOWN_TOLERANCE) {
+              const dropVx = Math.max(this.scrollSpeed * 0.9, this.player.vx);
+              const dropTime = (-40 + Math.sqrt(1600 + 2 * CFG.GRAVITY * downAmount)) / CFG.GRAVITY;
+              const dropLandX = strokeEndX + 10 + dropVx * dropTime;
+              if (b.x >= dropLandX + 14) {
+                isDropBelowCurrent = true;
+              }
+            }
 
-            // Skip if it's basically flush continuation right after the current platform's true end
-            if (Math.abs(a.x - strokeEndX) < 32 && Math.abs(targetY - feetY) < CFG.STEP_UP_TOLERANCE) {
+            // Never jump to a platform that is behind the current platform
+            // (starts behind current platform's start, or ends before current platform's end while behind the runner)
+            if (!isDropBelowCurrent) {
+              if (a.x < strokeStartX - 6) continue;
+              if (overlapsPlayer && b.x <= strokeEndX - 6) continue;
+            }
+
+            if (overlapsPlayer && upAmount < 38 && !isDropBelowCurrent) continue;
+
+            // Only skip if truly touching/overlapping flush at the current platform's edge (<= 10px)
+            if (a.x <= strokeEndX + 10 && a.x >= strokeEndX - 10 && Math.abs(targetY - feetY) < CFG.STEP_UP_TOLERANCE) {
               continue;
             }
 
-            if (dx < 18) continue;
+            if (dx < 10) continue;
+
+            // Keep overlapping drop-below surfaces (e.g. roof running under a wall) as a fallback
+            // so they NEVER steal priority from a forward platform ahead!
+            if (isDropBelowCurrent) {
+              const dScore = downAmount;
+              if (dScore < dropBelowScore) {
+                dropBelowScore = dScore;
+                dropBelowBest = {
+                  x: targetX,
+                  y: targetY,
+                  endX: b.x,
+                  dx,
+                  upAmount,
+                  needsDash: false,
+                  tooFar: false,
+                  waitForEdge: false,
+                  isDropBelow: true
+                };
+              }
+              continue;
+            }
+
+            const edgeGapX = Math.max(0, a.x - strokeEndX);
+
+            // For roof-to-roof scans, skip distant roofs (e.g. Stage 2 wide gaps) so they still require drawn platforms
+            if (closeRoofsOnly && edgeGapX > CFG.AUTO_NORMAL_MAX_DX) continue;
 
             // Track too-far upcoming platforms so the archer still attempts a dash-jump toward them at the edge
-            if (dx <= sightMaxDx && upAmount <= sightMaxUp) {
+            if (!closeRoofsOnly && dx <= sightMaxDx && upAmount <= sightMaxUp) {
               const farScore = dx + Math.abs(upAmount) * 0.4;
               if (farScore < tooFarScore) {
                 tooFarScore = farScore;
@@ -503,29 +696,54 @@
               }
             }
 
-            if (dx > maxDx || upAmount > maxUp) continue;
+            // Evaluate exact ballistic reachability from BOTH the current position (dx) and the roof edge (edgeGapX)
+            const arcNow = this._computeLeapArc(dx, feetY, targetY);
+            const arcFromEdge = this._computeLeapArc(Math.max(18, edgeGapX + 8), feetY, targetY);
 
-            // Need dash if gap or climb exceeds normal jump reach
-            const needsDash = dx > CFG.AUTO_NORMAL_MAX_DX || upAmount > CFG.AUTO_NORMAL_MAX_UP || (dx > 180 && upAmount > 70);
-            if (needsDash && !canDash) continue;
+            const itemMaxDx = closeRoofsOnly ? CFG.AUTO_NORMAL_MAX_DX + CFG.AUTO_JUMP_EDGE_LOOKAHEAD : maxDx;
+            const itemMaxUp = closeRoofsOnly ? (canDash ? CFG.AUTO_DASH_MAX_UP : CFG.AUTO_NORMAL_MAX_UP) : maxUp;
+            if (dx > itemMaxDx || upAmount > itemMaxUp) continue;
 
+            // If we can't reach cleanly from our current early-lookahead x yet, wait until closer to the edge
+            // rather than rejecting the platform outright or jumping short!
+            const canReachNow = !arcNow.requiresDash || (canDash && arcNow.reachableWithDash);
+            const canReachFromEdge = !arcFromEdge.requiresDash || (canDash && arcFromEdge.reachableWithDash);
+
+            if (!canReachNow && !canReachFromEdge) continue;
+
+            const needsDash = arcNow.requiresDash;
             const score = dx + Math.abs(upAmount) * 0.55 + (needsDash ? 40 : 0);
             if (score < bestScore) {
               bestScore = score;
-              best = { x: targetX, y: targetY, dx, upAmount, needsDash, tooFar: false };
+              best = {
+                x: targetX,
+                y: targetY,
+                dx,
+                upAmount,
+                needsDash,
+                tooFar: false,
+                waitForEdge: !canReachNow && canReachFromEdge,
+                isDropBelow: isDropBelowCurrent,
+                isRoof: !!s.isRoof
+              };
             }
           }
         }
       };
 
-      // When running on a roof, do not auto-jump/dash directly to another roof;
-      // require a user-drawn platform (or wall) to leap to.
-      if (!currentSurface || !currentSurface.isRoof) {
+      // When running on a roof, auto-jump to the next roof ONLY if its gap is within normal reach
+      // (e.g. Stage 1). Distant roofs still require a user-drawn platform.
+      if (currentSurface && currentSurface.isRoof) {
+        scan(this.roofs, { closeRoofsOnly: true });
+      } else {
         scan(this.roofs);
       }
       scan(this.strokes);
       scan(this.obstacles.filter((o) => o.type === 'wall'));
-      return best || tooFarBest;
+      if (best && dropBelowBest && best.isRoof && best.x > dropBelowBest.endX) {
+        return dropBelowBest;
+      }
+      return best || dropBelowBest || tooFarBest;
     }
 
     startAim(worldX, worldY) {
@@ -551,12 +769,19 @@
       }
     }
 
-    updateAimPull(pullDx, pullDy) {
-      // Dragging LEFT draws the bow forward (right); vertical drag directly matches aim up/down
+    updateAimPull(pullDx, pullDy, startScreenX, startScreenY) {
+      // Exact angle of the line from click to current dragged position, flipped 180° (opposite direction)
       const dist = Math.hypot(pullDx, pullDy);
+      this.aimPullDx = pullDx;
+      this.aimPullDy = pullDy;
+      if (typeof startScreenX === 'number' && typeof startScreenY === 'number') {
+        this.aimStartX = startScreenX;
+        this.aimStartY = startScreenY;
+        this.hasAimScreenOrigin = true;
+      }
       if (dist > 4) {
-        this.aimAngle = Math.atan2(pullDy, -pullDx);
-        this.bowDraw = clamp(dist / 135, 0.2, 1.0);
+        this.aimAngle = Math.atan2(pullDy, pullDx) + Math.PI;
+        this.bowDraw = clamp(dist / CFG.BOW_MAX_PULL_PX, 0.05, 1.0);
       }
     }
 
@@ -565,6 +790,9 @@
       const power = clamp(this.bowDraw, 0.2, 1.0);
       this.aiming = false;
       this.slowMoActive = false;
+      this.hasAimScreenOrigin = false;
+      this.aimPullDx = 0;
+      this.aimPullDy = 0;
 
       if (this.mode === 'playing') {
         this._fireArrow(this.aimAngle, power);
@@ -575,6 +803,9 @@
     cancelAim() {
       this.aiming = false;
       this.slowMoActive = false;
+      this.hasAimScreenOrigin = false;
+      this.aimPullDx = 0;
+      this.aimPullDy = 0;
       this.bowDraw = 0;
     }
 
@@ -637,6 +868,7 @@
     // --- Main Update Loop ---
 
     update(rawDt) {
+      if (this.mode === 'paused') return;
       const clampedDt = Math.min(rawDt, 0.05);
 
       if (this.hitstop > 0) {
@@ -692,8 +924,10 @@
             this.slowMoActive = false;
           }
         }
-        // Bow draws steadily even during slow motion so aiming feels crisp
-        this.bowDraw = Math.min(1, this.bowDraw + clampedDt / CFG.BOW_DRAW_TIME);
+        // Pulling strength comes purely from drag distance when using pull-aiming
+        if (!this.hasAimScreenOrigin) {
+          this.bowDraw = Math.min(1, this.bowDraw + clampedDt / CFG.BOW_DRAW_TIME);
+        }
       } else {
         this.slowMoActive = false;
       }
@@ -704,10 +938,14 @@
       this.time += dt;
       this.runTime += clampedDt;
 
-      // Speed progression
+      // Speed progression (stage-paced)
+      const stageCfg = this._getStageConfig();
+      if (this.stageBannerTimer > 0) {
+        this.stageBannerTimer = Math.max(0, this.stageBannerTimer - clampedDt);
+      }
       this.scrollSpeed = Math.min(
-        CFG.MAX_RUN_SPEED,
-        CFG.BASE_RUN_SPEED + (this.distance / 42) * CFG.SPEED_RAMP_PER_SEC
+        stageCfg.maxSpeed,
+        stageCfg.baseSpeed + (this.distance / 42) * stageCfg.speedRamp
       );
 
       // Ink refills by hitting targets (higher combo = more ink!)
@@ -740,25 +978,24 @@
         return maxX > this.cameraX - 200;
       });
 
-      // Spawn periodic targets ahead
+      // Spawn periodic targets ahead (stage-paced)
       this._targetTimer -= dt;
       if (this._targetTimer <= 0) {
-        const tx = this.cameraX + this.viewWidth + 140 + Math.random() * 220;
-        const ty = 130 + Math.random() * 280;
+        const tx = this.cameraX + this.viewWidth + 140 + Math.random() * 190;
+        const ty = 150 + Math.random() * 230;
         this._spawnTarget(tx, ty);
         this._targetTimer =
-          CFG.TARGET_SPAWN_MIN +
-          Math.random() * (CFG.TARGET_SPAWN_MAX - CFG.TARGET_SPAWN_MIN);
+          stageCfg.targetSpawnMin +
+          Math.random() * (stageCfg.targetSpawnMax - stageCfg.targetSpawnMin);
       }
 
-      // Spawn periodic obstacles (difficulty ramps gently with runTime)
+      // Spawn periodic obstacles (stage-paced)
       this._obstacleTimer -= dt;
       if (this._obstacleTimer <= 0) {
         this._spawnObstacle();
-        const ramp = Math.min(1.3, this.runTime / 60);
-        const minT = Math.max(1.15, CFG.OBSTACLE_SPAWN_MIN - ramp * 0.7);
-        const maxT = Math.max(1.9, CFG.OBSTACLE_SPAWN_MAX - ramp * 1.1);
-        this._obstacleTimer = minT + Math.random() * (maxT - minT);
+        this._obstacleTimer =
+          stageCfg.obstacleMin +
+          Math.random() * (stageCfg.obstacleMax - stageCfg.obstacleMin);
       }
 
       // Game Over when falling below bottom of screen
@@ -848,7 +1085,8 @@
       let best = null;
       let bestScore = Infinity;
 
-      const scan = (items) => {
+      const scan = (items, opts) => {
+        const normalOnly = opts && opts.normalOnly;
         for (let i = 0; i < items.length; i++) {
           const s = items[i];
           const pts = s.points;
@@ -952,8 +1190,11 @@
       }
 
       if (!p.grounded) {
-        p.vy = Math.min(CFG.FALL_TERMINAL_VEL, p.vy + CFG.GRAVITY * dt);
-        p.y += p.vy * dt;
+        // Exact trapezoidal integration for constant gravity so ballistic leaps match
+        // _computeLeapArc identically across all frame rates (30 / 60 / 144 FPS).
+        const nextVy = Math.min(CFG.FALL_TERMINAL_VEL, p.vy + CFG.GRAVITY * dt);
+        p.y += 0.5 * (p.vy + nextVy) * dt;
+        p.vy = nextVy;
       }
 
       // Surface collision (foot placement, run, slide, climb, step-down)
@@ -967,6 +1208,7 @@
         const wasAir = !p.grounded;
         p.grounded = true;
         p.onRoof = surface.isRoof;
+        p.lastSurface = surface;
         p.groundSlope = surface.slope;
         p.coyoteTimer = 0.1;
         p.dashTimer = 0;
@@ -997,20 +1239,41 @@
 
         if (nextTarget && !nextTarget.tooFar) {
           const shouldLeapToHigher =
+            !nextTarget.isDropBelow &&
             nextTarget.upAmount > 38 &&
             nextTarget.dx >= 18 &&
             nextTarget.dx <= 165;
 
           if (nearEdge || shouldLeapToHigher) {
-            // If it's a tiny step down right ahead, just run off and step down smoothly
-            const isSmallStepDown =
-              nextTarget.dx < 34 &&
-              nextTarget.upAmount < 0 &&
-              Math.abs(nextTarget.upAmount) <= CFG.STEP_DOWN_TOLERANCE;
-            if (!isSmallStepDown) {
-              const tryDash = nextTarget.needsDash && this.dashGauge >= CFG.DASH_MIN_COST;
-              this._executeAutoLeap(nextTarget.dx, nextTarget.y, tryDash);
+            // If dropping directly off onto a lower surface running underneath us (e.g. off a wall onto a roof),
+            // step smoothly off the edge and fall onto it rather than hopping awkwardly upward.
+            if (nextTarget.isDropBelow && distToEdge <= 10) {
+              p.x = Math.max(p.x, strokeEndX + 10);
+              p.grounded = false;
+              p.onRoof = false;
+              p.coyoteTimer = 0;
+              p.vx = Math.max(this.scrollSpeed * 0.9, p.vx);
+              p.vy = 40;
+              p.state = STATES.AIR;
               return;
+            }
+            if (!nextTarget.isDropBelow) {
+              // If the target is reachable from the very edge but slightly out of normal reach
+              // at early lookahead, keep running right up to the edge before leaping!
+              if (nextTarget.waitForEdge && distToEdge > 12) {
+                // Keep running smoothly to the edge
+              } else {
+                // Only skip jump for a tiny step down when there is virtually no horizontal gap (touching)
+                const isSmallStepDown =
+                  nextTarget.dx < 16 &&
+                  nextTarget.upAmount < 0 &&
+                  Math.abs(nextTarget.upAmount) <= CFG.STEP_DOWN_TOLERANCE;
+                if (!isSmallStepDown) {
+                  const tryDash = nextTarget.needsDash && this.dashGauge >= CFG.DASH_MIN_COST;
+                  this._executeAutoLeap(nextTarget.dx, nextTarget.y, tryDash);
+                  return;
+                }
+              }
             }
           }
         } else if (distToEdge <= 14) {
@@ -1041,10 +1304,19 @@
           this.dashGauge = Math.min(100, this.dashGauge + CFG.DASH_FILL_RATE * dt);
         }
       } else {
-        // Not grounded
+        // Not grounded: if we JUST stepped off an edge in one frame before jumping,
+        // perform a last-moment coyote auto-leap if a reachable platform/roof lies ahead!
         if (p.grounded) {
           p.grounded = false;
           p.coyoteTimer = 0.11;
+          if (p.lastSurface && p.vy >= -20) {
+            const edgeTarget = this._findNextPlatformTarget(p.x, p.y, p.lastSurface);
+            if (edgeTarget && !edgeTarget.tooFar && !edgeTarget.isDropBelow) {
+              const tryDash = edgeTarget.needsDash && this.dashGauge >= CFG.DASH_MIN_COST;
+              this._executeAutoLeap(edgeTarget.dx, edgeTarget.y, tryDash);
+              return;
+            }
+          }
         }
 
         // Check ledge reach / grab!
@@ -1137,6 +1409,7 @@
             t.hit = true;
             hit = true;
             this.targetsHit++;
+            this.stageHits++;
             this.combo++;
             this.comboTimer = 5.0;
             const gained = t.points * Math.min(this.combo, 5);
@@ -1168,6 +1441,7 @@
               '#fae096'
             );
             if (this.sfx) this.sfx.playHit(this.combo);
+            this._advanceStageIfNeeded();
             break;
           }
         }
@@ -1182,6 +1456,48 @@
               if (a.x >= o.x - 4 && a.x <= o.x + o.w && a.y >= o.y && a.y <= o.y + o.h) {
                 hit = true;
                 this._spawnBurst(a.x, a.y, '#d6cbb8', 8, 120);
+                break;
+              }
+              continue;
+            }
+
+            if (o.type === 'barricade') {
+              const mx = (prevX + a.x) * 0.5;
+              const my = (prevY + a.y) * 0.5;
+              const inside = (px, py) =>
+                px >= o.x - 8 && px <= o.x + o.w + 8 && py >= o.y - 6 && py <= o.y + o.h + 4;
+              if (inside(a.x, a.y) || inside(mx, my)) {
+                o.hit = true;
+                hit = true;
+                this.targetsHit++;
+                this.stageHits++;
+                this.combo++;
+                this.comboTimer = 5.0;
+                const gained = o.points * Math.min(this.combo, 5);
+                this._hitScore = (this._hitScore || 0) + gained;
+                this.dashGauge = Math.min(100, this.dashGauge + 20);
+                const inkGain = Math.min(
+                  CFG.INK_HIT_MAX_PER_TARGET,
+                  CFG.INK_HIT_BASE + (this.combo - 1) * CFG.INK_HIT_COMBO_BONUS
+                );
+                this.ink = Math.min(CFG.INK_MAX, this.ink + inkGain);
+                this.hitstop = 0.045;
+                this.shakeTime = 0.14;
+                this.shakeMag = 6;
+
+                const cx = o.x + o.w * 0.5;
+                const cy = o.y + o.h * 0.5;
+                this._spawnBurst(cx, cy, '#c88b4b', 18, 230);
+                this._spawnBurst(cx, cy, '#ff7d4f', 10, 160);
+                this._spawnFloatingText(
+                  cx,
+                  o.y - 12,
+                  `+${gained}${this.combo > 1 ? ` x${Math.min(this.combo, 5)}` : ''}`,
+                  '#ffe48f'
+                );
+                this._spawnFloatingText(cx, o.y + 14, `+${inkGain} INK`, '#fae096');
+                if (this.sfx) this.sfx.playHit(this.combo);
+                this._advanceStageIfNeeded();
                 break;
               }
               continue;
@@ -1293,11 +1609,23 @@
             }
             if (o.x < this.cameraX - 160) this.obstacles.splice(i, 1);
           }
+        } else if (o.type === 'barricade') {
+          const hitsBarricade =
+            pRight > o.x + 4 &&
+            pLeft < o.x + o.w - 4 &&
+            pBottom > o.y + 6 &&
+            pTop < o.y + o.h;
+          if (hitsBarricade) {
+            this._spawnBurst(p.x, p.y - 32, '#c88b4b', 18, 210);
+            this._triggerGameOver('Smashed into a wooden barricade');
+            return;
+          }
+          if (o.x + o.w < this.cameraX - 200) this.obstacles.splice(i, 1);
         } else if (o.type === 'wall') {
-          // Allow landing on top of the wall; hitting the front/body is lethal
+          // Allow landing on top and dropping cleanly off the right edge; hitting the front/body is lethal
           const hitsWallSide =
             pRight > o.x + 5 &&
-            pLeft < o.x + o.w - 4 &&
+            pLeft < o.x + o.w * 0.65 &&
             pBottom > o.y + 14;
           if (hitsWallSide) {
             this._spawnBurst(p.x, p.y - 32, '#d6cbb8', 18, 200);
